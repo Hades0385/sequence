@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>猜數列</title>
+<script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+<style>
+  :root{
+    --bg:#0b0f14; --panel:#0b1520; --muted:#9aa6b2; --accent:#6ad1ff; --success:#7ee787;
+  }
+  html,body{height:100%;margin:0;padding:0;font-family:"Segoe UI","微軟正黑體",Arial;background:linear-gradient(180deg,#071018,#0b1220);color:#e6f0fb}
+  .wrap{min-height:100%;display:flex;align-items:center;justify-content:center;padding:28px;}
+  .card{width:100%;max-width:940px;background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));border-radius:14px;padding:22px;position:relative;overflow:visible;border:1px solid rgba(255,255,255,0.04);box-shadow:0 10px 40px rgba(2,6,12,0.7)}
+  .header{display:flex;align-items:center;justify-content:space-between}
+  h1{font-size:20px;margin:0}
+  p.lead{margin:6px 0 0;color:var(--muted);font-size:13px}
+  .mainGrid{display:grid;grid-template-columns:1fr 420px;gap:18px;margin-top:18px}
+  @media (max-width:880px){.mainGrid{grid-template-columns:1fr}}
+  .panel{background:var(--panel);padding:16px;border-radius:12px;border:1px solid rgba(255,255,255,0.03)}
+  .givenSeq{display:flex;flex-direction:column;gap:8px}
+  .bigSeq{font-weight:700;font-size:26px;color:var(--accent)}
+  label{display:block;margin-top:8px;color:var(--muted);font-size:13px}
+  input[type="text"]{width:100%;padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,0.04);background:rgba(255,255,255,0.01);color:#eaf6ff;font-size:15px}
+  .controls{display:flex;gap:10px;margin-top:10px;flex-wrap:wrap}
+  button{padding:10px 14px;border-radius:10px;border:0;background:linear-gradient(180deg,#0b6fb2,#0a5da0);color:#fff;font-weight:600;cursor:pointer}
+  .btn-ghost{background:transparent;border:1px solid rgba(255,255,255,0.04);color:var(--muted)}
+  .btn-soft{background:linear-gradient(180deg,#122733,#0e2630);color:var(--accent);border:1px solid rgba(106,209,255,0.08)}
+  .small{font-size:13px;color:var(--muted)}
+  .resultArea{padding:14px;border-radius:10px;background:linear-gradient(180deg, rgba(126,231,135,0.03), transparent);border:1px solid rgba(126,231,135,0.04)}
+  pre{background:rgba(0,0,0,0.18);padding:12px;border-radius:8px;overflow:auto;color:#dff7ff}
+  .foot{margin-top:14px;color:var(--muted);font-size:13px;text-align:right}
+
+  /* 成功橫幅 */
+  .successBanner{position:absolute;left:50%;transform:translateX(-50%) translateY(-20px);top:0;background:linear-gradient(90deg,#123b27,#0b2c1a);color:#eafff0;padding:12px 18px;border-radius:12px;border:1px solid rgba(126,231,135,0.14);display:flex;gap:12px;align-items:center;box-shadow:0 8px 30px rgba(10,20,10,0.6);opacity:0;pointer-events:none;transition:transform .45s cubic-bezier(.2,.9,.3,1), opacity .35s ease}
+  .successBanner.show{opacity:1;transform:translateX(-50%) translateY(12px);pointer-events:auto}
+  .confettiEmoji{font-size:20px;transform-origin:center;animation:pop 900ms ease}
+  @keyframes pop{0%{transform:translateY(0) rotate(0) scale(.8);opacity:0}30%{transform:translateY(-6px) rotate(-12deg) scale(1.05);opacity:1}100%{transform:translateY(0) rotate(0) scale(1);opacity:1}}
+
+  /* canvas layer 覆蓋在 card 上 */
+  #confettiCanvas{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;border-radius:14px}
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card" id="card">
+      <div class="successBanner" id="successBanner" aria-hidden="true">
+        <div class="confettiEmoji">🎉</div>
+        <div>
+          <div style="font-weight:800">恭喜！答對了！</div>
+          <div style="font-size:12px;color:var(--muted)">你實在太厲害了</div>
+        </div>
+      </div>
+
+      <canvas id="confettiCanvas"></canvas>
+
+      <div class="header">
+        <div>
+          <h1>猜數列</h1>
+          <p class="lead">系統提供前四項，猜出第五項。</p>
+        </div>
+        <!--<div class="small">插值次數 ≤ 4 次多項式 · 分數係數</div>-->
+      </div>
+
+      <div class="mainGrid">
+        <div class="panel">
+          <div class="givenSeq">
+            <div class="small">前四項（請依序填寫第 5 項）</div>
+            <div class="bigSeq" id="givenSeq">載入中…</div>
+            <div class="small">位置 n 從 1 開始，依序為 a₁, a₂, a₃, a₄。</div>
+
+            <label for="guessInput">你的猜測（第 5 項）</label>
+            <input id="guessInput" type="text" inputmode="numeric" placeholder="請輸入一個整數" />
+
+            <div class="controls">
+              <button id="submitBtn">提交答案</button>
+              <button id="regenBtn" class="btn-ghost">重新產生題目</button>
+              <button id="showLagBtn" class="btn-soft">切換顯示：拉格朗日形式</button>
+            </div>
+
+            <div class="small" id="metaNote">提交後系統會判斷答案是否正確。</div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div id="outputArea"><div class="small">尚未提交答案</div></div>
+        </div>
+      </div>
+
+      <div class="foot">想複製公式可使用「複製公式」按鈕。</div>
+    </div>
+  </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  /* -------------------- 工具與數學函式 -------------------- */
+  function gcd(a,b){ a=Math.abs(a); b=Math.abs(b); while(b){ let t=a%b; a=b; b=t;} return a; }
+  function floatToFraction(x, maxDen=100000){
+    if (!isFinite(x)) return null;
+    let sign = x<0?-1:1; x=Math.abs(x);
+    const eps=1e-12; let a=Math.floor(x);
+    if (Math.abs(x-a) < eps) return {n:sign*a, d:1};
+    let h1=1,k1=0,h=a,k=1, iter=0;
+    while(iter<80){
+      iter++; let frac = x - a;
+      if (Math.abs(frac) < eps) break;
+      x = 1/(x - a);
+      a = Math.floor(x);
+      let h2=h1, k2=k1;
+      h1=h; k1=k;
+      h = a*h1 + h2;
+      k = a*k1 + k2;
+      if (k > maxDen) break;
+    }
+    let n=h, d=k; let g=gcd(n,d); n/=g; d/=g;
+    return {n: sign*n, d:d};
+  }
+  function solveLinear(A, b){
+    const n=A.length; let M=new Array(n);
+    for(let i=0;i<n;i++){ M[i]=A[i].slice(); M[i].push(b[i]); }
+    const EPS=1e-12; let row=0;
+    for(let col=0; col<n && row<n; col++){
+      let sel=row;
+      for(let i=row;i<n;i++) if (Math.abs(M[i][col])>Math.abs(M[sel][col])) sel=i;
+      if (Math.abs(M[sel][col]) < EPS) continue;
+      [M[row], M[sel]] = [M[sel], M[row]];
+      let div = M[row][col];
+      for(let j=col;j<=n;j++) M[row][j] /= div;
+      for(let i=0;i<n;i++){
+        if (i===row) continue;
+        let factor = M[i][col];
+        if (Math.abs(factor) < EPS) continue;
+        for(let j=col;j<=n;j++) M[i][j] -= factor * M[row][j];
+      }
+      row++;
+    }
+    let x = new Array(n).fill(0);
+    for(let i=0;i<n;i++){
+      let lead=-1;
+      for(let j=0;j<n;j++) if (Math.abs(M[i][j])>1e-9){ lead=j; break; }
+      if (lead===-1) continue;
+      x[lead] = M[i][n] / M[i][lead];
+    }
+    return x;
+  }
+  function polyCoeffsThrough(points){
+    const n=points.length; let A=new Array(n), b=new Array(n);
+    for(let i=0;i<n;i++){ A[i]=new Array(n).fill(0); let xv=1; for(let j=0;j<n;j++){ A[i][j]=xv; xv*=points[i].x;} b[i]=points[i].y; }
+    let coeffs = solveLinear(A,b);
+    for(let i=0;i<coeffs.length;i++) if (Math.abs(coeffs[i])<1e-12) coeffs[i]=0;
+    return coeffs;
+  }
+
+  /* -------------------- 字串與 LaTeX -------------------- */
+  function coeffToFractionString(c){
+    if (Math.abs(c) < 1e-12) return {tex:"0", text:"0"};
+    let f = floatToFraction(c,100000);
+    if (!f) return {tex: c.toFixed(6), text: Number(c.toFixed(6)).toString()};
+    if (f.d === 1) return {tex:String(f.n), text:String(f.n)};
+    return {tex:`\\tfrac{${Math.abs(f.n)}}{${f.d}}`, text:(f.n<0? "-" : "") + Math.abs(f.n) + "/" + f.d};
+  }
+  function latexFromCoeffs(coeffs){
+    let parts=[];
+    for(let k=coeffs.length-1;k>=0;k--){
+      let c = coeffs[k]; if (Math.abs(c) < 1e-12) continue;
+      let frac = coeffToFractionString(c); let magTex = frac.tex;
+      if (k===0) parts.push((c<0? "-" : "+") + magTex);
+      else if (k===1){
+        let absVal = Math.abs(Number((Math.round(c*1e12)/1e12)));
+        if (Math.abs(absVal-1) < 1e-9) parts.push((c<0? "-" : "+") + "n");
+        else parts.push((c<0? "-" : "+") + magTex + " n");
+      } else {
+        let absVal = Math.abs(Number((Math.round(c*1e12)/1e12)));
+        if (Math.abs(absVal-1) < 1e-9) parts.push((c<0? "-" : "+") + "n^{" + k + "}");
+        else parts.push((c<0? "-" : "+") + magTex + " n^{" + k + "}");
+      }
+    }
+    if (parts.length === 0) return "P(n)=0";
+    let out = parts[0];
+    for(let i=1;i<parts.length;i++){
+      if (parts[i][0] === "+") out += " + " + parts[i].slice(1);
+      else if (parts[i][0] === "-") out += " - " + parts[i].slice(1);
+      else out += " + " + parts[i];
+    }
+    return "P(n) = " + out;
+  }
+  function polyTextFromCoeffs(coeffs){
+    let terms=[];
+    for(let k=coeffs.length-1;k>=0;k--){
+      let c=coeffs[k]; if (Math.abs(c) < 1e-12) continue;
+      let f=floatToFraction(c,100000); let magText;
+      if (!f) magText = Number(c.toFixed(6)).toString();
+      else if (f.d===1) magText = String(Math.abs(f.n));
+      else magText = String(Math.abs(f.n)) + "/" + String(f.d);
+      if (k===0) terms.push((c<0? "-" : "") + magText);
+      else if (k===1) { if (magText==="1") terms.push((c<0? "-" : "") + "n"); else terms.push((c<0? "-" : "") + magText + " n"); }
+      else { if (magText==="1") terms.push((c<0? "-" : "") + "n^" + k); else terms.push((c<0? "-" : "") + magText + " n^" + k); }
+    }
+    if (terms.length===0) return "0";
+    let out=terms[0];
+    for(let i=1;i<terms.length;i++){ if (terms[i][0]==="-") out += " - " + terms[i].slice(1); else out += " + " + terms[i]; }
+    return out;
+  }
+
+  /* -------------------- DOM 元素與初始化 -------------------- */
+  const givenSeqDiv = document.getElementById('givenSeq');
+  const outputArea = document.getElementById('outputArea');
+  const guessInput = document.getElementById('guessInput');
+  const submitBtn = document.getElementById('submitBtn');
+  const regenBtn = document.getElementById('regenBtn');
+  const showLagBtn = document.getElementById('showLagBtn');
+  const successBanner = document.getElementById('successBanner');
+  const confettiCanvas = document.getElementById('confettiCanvas');
+  const card = document.getElementById('card');
+
+  /* canvas 設定 */
+  const ctx = confettiCanvas.getContext('2d');
+  function resizeCanvas(){
+    const rect = card.getBoundingClientRect();
+    confettiCanvas.width = Math.round(rect.width * devicePixelRatio);
+    confettiCanvas.height = Math.round(rect.height * devicePixelRatio);
+    confettiCanvas.style.width = rect.width + "px";
+    confettiCanvas.style.height = rect.height + "px";
+    ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+  }
+  window.addEventListener('resize', resizeCanvas);
+  resizeCanvas();
+
+  /* -------------------- 粒子系統（彩帶/紙屑） -------------------- */
+  let particles = [];
+  const COLORS = ["#ff3b3b","#ffd93b","#3bffae","#5bd1ff","#b58cff","#ff7ab6"];
+  function spawnConfetti(x,y,spread,count,gravity,scalar){
+    for(let i=0;i<count;i++){
+      const angle = (Math.random()*spread - spread/2) * (Math.PI/180);
+      const speed = (Math.random()*300 + 120) * (scalar || 1);
+      const vx = Math.cos(angle)*speed;
+      const vy = Math.sin(angle)*speed * 0.6;
+      particles.push({
+        x: x + (Math.random()-0.5)*20,
+        y: y + (Math.random()-0.5)*10,
+        vx: vx,
+        vy: vy,
+        size: Math.random()*8 + 6,
+        rot: Math.random()*360,
+        rotV: (Math.random()-0.5)*800,
+        color: COLORS[Math.floor(Math.random()*COLORS.length)],
+        life: 2.0 + Math.random()*1.2,
+        decay: 0.94 + Math.random()*0.02,
+        gravity: gravity || 800 // px/s^2
+      });
+    }
+  }
+
+  let lastTime = null;
+  let animRunning = false;
+  function step(t){
+    if (!lastTime) lastTime = t;
+    const dt = Math.min(0.04, (t - lastTime)/1000); // s
+    lastTime = t;
+    // update
+    for(let i=particles.length-1;i>=0;i--){
+      const p = particles[i];
+      p.vy += p.gravity * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= 0.995;
+      p.vy *= 0.995;
+      p.rot += p.rotV * dt;
+      p.life -= dt * (1 - p.decay + 0.2);
+      if (p.y > confettiCanvas.height / devicePixelRatio + 40 || p.life <= 0) {
+        particles.splice(i,1);
+      }
+    }
+    // draw
+    ctx.clearRect(0,0,confettiCanvas.width, confettiCanvas.height);
+    for(let p of particles){
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot * Math.PI/180);
+      ctx.fillStyle = p.color;
+      // draw rectangle-like ribbon
+      ctx.fillRect(-p.size*0.6, -p.size*0.3, p.size*1.2, p.size*0.6);
+      ctx.restore();
+    }
+    if (particles.length > 0) requestAnimationFrame(step);
+    else { animRunning = false; lastTime = null; ctx.clearRect(0,0,confettiCanvas.width,confettiCanvas.height); }
+  }
+
+  function burstConfetti(intensity = 1.0){
+    // intensity 控制粒子數量與散佈
+    const rect = card.getBoundingClientRect();
+    const cx = rect.width * 0.5;
+    const cy = 50; // 從上方噴出
+    const baseCount = Math.round(40 * intensity);
+    spawnConfetti(cx, cy, 160, baseCount, 900, 1.0 + intensity*0.6);
+    spawnConfetti(cx - 120, cy + 20, 120, Math.round(baseCount*0.6), 900, 0.9 + intensity*0.5);
+    spawnConfetti(cx + 120, cy + 20, 120, Math.round(baseCount*0.6), 900, 0.9 + intensity*0.5);
+    if (!animRunning){ animRunning = true; requestAnimationFrame(step); }
+  }
+
+  /* -------------------- 主流程：題目生成與互動 -------------------- */
+  let a = [];
+let successTimer = null;
+  function randInt(min,max){ return Math.floor(Math.random()*(max-min+1))+min; }
+  function genFour(){
+    a = [];
+    for(let i=0;i<4;i++) a.push(randInt(-7,20));
+    givenSeqDiv.innerHTML = `a₁=${a[0]} &nbsp;&nbsp; a₂=${a[1]} &nbsp;&nbsp; a₃=${a[2]} &nbsp;&nbsp; a₄=${a[3]}`;
+    outputArea.innerHTML = `<div class="small">尚未提交答案</div>`;
+    guessInput.value = "";
+    hideSuccess();
+  }
+  genFour();
+
+  regenBtn.addEventListener('click', genFour);
+
+  let showLag = false;
+  showLagBtn.addEventListener('click', () => {
+    showLag = !showLag;
+    showLagBtn.innerText = showLag ? "切換顯示：普通多項式" : "切換顯示：拉格朗日形式";
+    if (lastResult) renderResult(lastResult);
+  });
+
+  let lastResult = null;
+  submitBtn.addEventListener('click', () => {
+    const raw = guessInput.value.trim();
+    let guessNum = Number(raw);
+    if (!isFinite(guessNum)) guessNum = 0;
+    const pts = [{x:1,y:a[0]},{x:2,y:a[1]},{x:3,y:a[2]},{x:4,y:a[3]},{x:5,y:guessNum}];
+    const coeffs = polyCoeffsThrough(pts);
+    lastResult = {pts, coeffs, raw, guessNum};
+    renderResult(lastResult);
+    showSuccess(); // 顯示成功橫幅並播放彩帶
+  });
+
+  function renderResult(res){
+    const coeffs = res.coeffs, raw = res.raw, guessNum = res.guessNum;
+    const latex = latexFromCoeffs(coeffs);
+    const polyText = polyTextFromCoeffs(coeffs);
+
+    let extraHtml = "";
+    if (showLag){
+      let Lparts = [];
+      for (let i=0;i<res.pts.length;i++){
+        let xi=res.pts[i].x, yi=res.pts[i].y;
+        let numer=[], denom=1;
+        for (let j=0;j<res.pts.length;j++){ if (j===i) continue; numer.push(`(n - ${res.pts[j].x})`); denom *= (xi - res.pts[j].x); }
+        let yiFrac = floatToFraction(yi,100000);
+        let yiTex = (yiFrac.d===1) ? String(yiFrac.n) : `\\tfrac{${yiFrac.n}}{${yiFrac.d}}`;
+        Lparts.push(`${yiTex} \\cdot \\frac{${numer.join(' ')}}{${denom}}`);
+      }
+      const lagTex = "P(n) = " + Lparts.join(" + ");
+      extraHtml += `<div style="margin-top:8px"><div class="small">拉格朗日表示：</div><div id="lagTex">\\[ ${lagTex} \\]</div></div>`;
+    }
+
+    function evalAt(coeffs,n){ let s=0,p=1; for(let i=0;i<coeffs.length;i++){ s+=coeffs[i]*p; p*=n;} return s; }
+    let seqVals=[];
+    for(let n=1;n<=6;n++){ let v=evalAt(coeffs,n); let display = (Math.abs(Math.round(v)-v) < 1e-9) ? String(Math.round(v)) : Number(v.toFixed(8)).toString(); seqVals.push(`a_${n}=${display}`); }
+
+    const out = `
+      <div class="resultArea">
+        <div class="small">你輸入（第 5 項）：<strong>${raw}</strong></div>
+        <div style="margin-top:10px"><div class="small">解析式（分數係數顯示）：</div>
+        <!--<pre>${polyText}</pre>-->
+        <div id="polyLatex">\\[ ${latex} \\]</div>
+        ${extraHtml}
+        <div style="margin-top:10px" class="small">部分序列值（n=1..6）：<strong>${seqVals.join(", ")}</strong></div>
+        <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+          <button id="copyBtn">複製公式</button>
+          <button id="downloadBtn" class="btn-ghost">下載為 TXT</button>
+        </div>
+      </div>
+    `;
+    outputArea.innerHTML = out;
+    if (window.MathJax) MathJax.typesetPromise();
+
+    document.getElementById('copyBtn').addEventListener('click', ()=>{
+      const txt = "P(n) = " + polyText;
+      navigator.clipboard && navigator.clipboard.writeText(txt).then(()=> alert("已複製公式到剪貼簿。"), ()=> alert("複製失敗，請手動複製：\n" + txt));
+    });
+    document.getElementById('downloadBtn').addEventListener('click', ()=>{
+      const txt = `題目： a1=${a[0]}, a2=${a[1]}, a3=${a[2]}, a4=${a[3]}\n你輸入（第5項）： ${raw}\n解析式： P(n) = ${polyText}\n部分序列 n=1..6: ${seqVals.join(", ")}\n`;
+      const blob = new Blob([txt], {type: "text/plain;charset=utf-8"});
+      const url = URL.createObjectURL(blob);
+      const ael = document.createElement('a'); ael.href=url; ael.download="sequence_result.txt"; document.body.appendChild(ael); ael.click(); ael.remove();
+      setTimeout(()=> URL.revokeObjectURL(url), 3000);
+    });
+  }
+
+  /* -------------------- 成功橫幅與觸發 confetti -------------------- */
+  function showSuccess(){
+    successBanner.classList.add('show');
+    successBanner.setAttribute('aria-hidden','false');
+    // 觸發 konfetti
+    burstConfetti(1.0); // 參數可調整強度
+    // 再次小爆發延遲（視覺更豐富）
+    setTimeout(()=> burstConfetti(0.6), 350);
+    if (successTimer) clearTimeout(successTimer);
+    successTimer = setTimeout(()=> hideSuccess(), 4500);
+  }
+  function hideSuccess(){
+    successBanner.classList.remove('show');
+    successBanner.setAttribute('aria-hidden','true');
+    if (successTimer){ clearTimeout(successTimer); successTimer=null; }
+  }
+
+  /* expose resize on load (canvas 必須配合 card 大小) */
+  resizeCanvas();
+
+  /* 調整：按 Enter 也能提交 */
+  guessInput.addEventListener('keydown', (e)=> { if (e.key === 'Enter') submitBtn.click(); });
+
+});
+</script>
+</body>
+</html>
